@@ -60,6 +60,18 @@ app.get('/tuitions', async (req, res) => {
   }
 });
 
+app.get('/tuitions/:id', async (req, res) => {
+  const id = req.params.id;
+  const query = { _id: new ObjectId(id) };  
+  try {
+    const result = await tuitions.findOne(query);
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
 app.post('/tuitions', async (req, res) => {
   try {
     const tuitionData = req.body;
