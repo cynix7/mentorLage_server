@@ -23,11 +23,22 @@ export async function connectToMongoDB() {
 
 const connectedClient = await connectToMongoDB();
 const database = connectedClient.db('mentorlagbedb');
-
+const tuitions= database.collection('tuitions');
 
 app.get('/', (req, res) => {
   res.send('Hello World!');
 });
+
+app.post('/tuitions', async (req, res) => {
+  try {
+    const tuitionData = req.body;
+    const result = await tuitions.insertOne(tuitionData);
+    res.send (result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+}); 
 
 app.listen(port, () => {
   console.log(`Server is running on http://localhost:${port}`);
