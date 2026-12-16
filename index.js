@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 import 'dotenv/config'
 
 const app = express();
@@ -30,8 +30,28 @@ app.get('/', (req, res) => {
 });
 
 app.get('/tuitions', async (req, res) => {
+
+  const query = {};
+
+  if (req.query.subject) {
+    query.subject = req.query.subject;
+  }
+  if (req.query.classLevel) {
+    query.classLevel = req.query.classLevel;
+  }
+  if (req.query.mode) {
+    query.mode = req.query.mode;
+  }
+
+  if(req.query.search){
+    query.$or = [
+      {title: { $regex: req.query.search, $options: 'i' } },
+      { subject: { $regex: req.query.search, $options: 'i' } },
+    ];
+  }
+
   try {
-    const cursor = tuitions.find();
+    const cursor = tuitions.find(query);
     const result = await cursor.toArray();
     res.send(result);
   } catch (err) {
@@ -66,3 +86,4 @@ app.delete('/tuitions/:id', async (req, res) => {
 app.listen(port, () => {
   console.log(`Server is running on http://localhost:${port}`);
 });
+export default app;
