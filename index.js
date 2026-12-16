@@ -24,10 +24,13 @@ export async function connectToMongoDB() {
 const connectedClient = await connectToMongoDB();
 const database = connectedClient.db('mentorlagbedb');
 const tuitions= database.collection('tuitions');
+const applications = database.collection('applications');
 
 app.get('/', (req, res) => {
   res.send('Hello World!');
 });
+
+// tuition related api
 
 app.get('/tuitions', async (req, res) => {
 
@@ -88,6 +91,19 @@ app.delete('/tuitions/:id', async (req, res) => {
     const id = req.params.id;
     const query = { _id: new ObjectId(id) };
     const result = await tuitions.deleteOne(query);
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// application related api
+
+app.post('/applications', async (req, res) => {
+  try {
+    const applicationData = req.body;
+    const result = await applications.insertOne(applicationData);
     res.send(result);
   } catch (err) {
     console.error(err);
