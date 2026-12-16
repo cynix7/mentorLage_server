@@ -29,6 +29,17 @@ app.get('/', (req, res) => {
   res.send('Hello World!');
 });
 
+app.get('/tuitions', async (req, res) => {
+  try {
+    const cursor = tuitions.find();
+    const result = await cursor.toArray();
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
 app.post('/tuitions', async (req, res) => {
   try {
     const tuitionData = req.body;
