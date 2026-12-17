@@ -26,13 +26,40 @@ export async function connectToMongoDB() {
 
 const connectedClient = await connectToMongoDB();
 const database = connectedClient.db('mentorlagbedb');
+const users=database.collection('user');
 const tuitions= database.collection('tuitions');
 const applications = database.collection('applications');
-const paymenst=database.collection('payments');
+const payments=database.collection('payments');
 
 app.get('/', (req, res) => {
   res.send('Hello World!');
 });
+
+//user related api
+app.get('/user',async(req,res)=>{
+  const cursor=users.find({});
+  const result= await cursor.toArray();
+  res.send(result);
+})
+
+app.get('/user/:id/premium', async(req,res)=>{
+  try {
+    const id=req.params.id;
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid user id' });
+    }
+    const query= {_id : new ObjectId(id)};
+    const result= await users.findOne(query,{projection:{premium:1}});
+    if (!result) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    // Always return a boolean — the field doesn't exist until first payment
+    res.send({ premium: result.premium === true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+})
 
 // tuition related api
 
@@ -61,6 +88,21 @@ app.get('/tuitions', async (req, res) => {
     const cursor = tuitions.find(query);
     const result = await cursor.toArray();
     res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+
+app.get('/tuitions/count', async (req, res) => {
+  try {
+    const query = {};
+    if (req.query.tutorEmail) {
+      query.tutorEmail = req.query.tutorEmail;
+    }
+    const result = await tuitions.countDocuments(query);
+    res.send({ count: result });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -194,44 +236,74 @@ app.patch('/applications/:id', async (req, res) => {
 
 //payments related api
 
-app.post('/pricing/chekout-verify', async(req,res)=>{
-  const {sessionId}=req.body;
-  const {status,
-    payment_status
-    customer_email,
-    metadata,
-    payment_intent,
-    customer_details}= await stripe.chekout.sessions.retrieve(sessionId);
+app.post('/pricing/checkout-verify', async(req,res)=>{
+  try {
+    const {sessionId}=req.body;
 
-    if (status === 'complete' && payment_status ==='paid'){
-const payment={
-      sessionId,
+    if(!sessionId){
+      return res.send({success:false,message: 'Session Id is required'})
+    }
+
+    const {
       status,
       payment_status,
       customer_email,
-      userid:metadata.userId,
-      payment_date=new Date(),
-      payment_intent
-    }
-    const result=await payments.insertOne(payment);
+      metadata,
+      payment_intent,
+    }= await stripe.checkout.sessions.retrieve(sessionId);
 
-    const query={_id=new ObjectId(metadata.userId)}
+    if (status === 'complete' && payment_status ==='paid'){
 
-  const updatedDoc={
-    $set:{
-      premium : true
+      const sessionQuery={sessionId};
+      const existingPayment= await payments.findOne(sessionQuery);
+      if(existingPayment){
+        return res.send({success:false,message: 'Payment already verified'});
+      }
+
+      // Identify the user: metadata.userId first (set by the checkout
+      // session route), fallback to the email Stripe collected at checkout
+      let user= null;
+      if (metadata?.userId && ObjectId.isValid(metadata.userId)) {
+        user= await users.findOne({_id: new ObjectId(metadata.userId)});
+      }
+      if (!user && customer_email) {
+        user= await users.findOne({email: customer_email});
+      }
+      if (!user) {
+        return res.status(404).send({success:false, message: 'No user found for this payment'});
+      }
+
+      const payment={
+        sessionId,
+        status,
+        payment_status,
+        customer_email,
+        userid:user._id.toString(),
+        payment_date:new Date(),
+        payment_intent
+      }
+      const result=await payments.insertOne(payment);
+
+      const query={_id: user._id}
+
+      const updatedDoc={
+        $set:{
+          premium : true
+        }
+      }
+      const updatedResult=await users.updateOne(
+        query,
+        updatedDoc
+      )
+      res.send({success:true,result,updatedResult});
+      return
     }
+
+    res.send({success:false, message : 'Payment verification failed'});
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
   }
-  const updatedResult=await users.updateOne(
-    query,
-    updatedDoc
-  )
-  res.send({success:true,result,updatedResult});
-  return
-    }
-
-  res.send({success:false, message : 'Payment verification failed'});
-
 })
 
 app.listen(port, () => {
