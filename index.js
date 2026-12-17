@@ -100,6 +100,23 @@ app.delete('/tuitions/:id', async (req, res) => {
 
 // application related api
 
+app.get('/applications', async (req, res) => {
+
+  const query = {};
+if (req.query.applicantEmail) {
+    query.studentEmail = req.query.applicantEmail;
+  }
+
+  try {
+    const cursor = applications.find(query);
+    const result = await cursor.toArray();
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
 app.post('/applications', async (req, res) => {
   try {
     const applicationData = req.body;
