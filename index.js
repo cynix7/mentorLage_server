@@ -86,6 +86,19 @@ app.post('/tuitions', async (req, res) => {
   }
 }); 
 
+app.patch('/tuitions/:id', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const updates = req.body;
+    const query = { _id: new ObjectId(id) };
+    const result = await tuitions.updateOne(query, { $set: updates });
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
 app.delete('/tuitions/:id', async (req, res) => {
   try {
     const id = req.params.id;
@@ -121,6 +134,18 @@ if (req.query.applicantEmail) {
   }
 });
 
+app.get('/applications/count', async (req, res) => {
+  const query = {};
+  if (req.query.tutorEmail) {
+    query.tutorEmail = req.query.tutorEmail;
+  }
+  if (req.query.studentEmail) {
+    query.studentEmail = req.query.applicantEmail;
+    const result = await applications.countDocuments(query);
+    res.send({ count: result });
+  }
+});
+
 app.post('/applications', async (req, res) => {
   try {
     const applicationData = req.body;
@@ -137,6 +162,19 @@ app.delete('/applications/:id', async (req, res) => {
     const id = req.params.id; 
     const query = { _id: new ObjectId(id) };
     const result = await applications.deleteOne(query);
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+app.patch('/applications/:id', async (req, res) => {
+  try {
+    const id = req.params.id; 
+    const updates = req.body;
+    const query = { _id: new ObjectId(id) };
+    const result = await applications.updateOne(query, { $set: updates });
     res.send(result);
   } catch (err) {
     console.error(err);
