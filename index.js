@@ -107,6 +107,10 @@ if (req.query.applicantEmail) {
     query.studentEmail = req.query.applicantEmail;
   }
 
+  if (req.query.tutorEmail) {
+    query.tutorEmail = req.query.tutorEmail;
+  }
+
   try {
     const cursor = applications.find(query);
     const result = await cursor.toArray();
@@ -121,6 +125,18 @@ app.post('/applications', async (req, res) => {
   try {
     const applicationData = req.body;
     const result = await applications.insertOne(applicationData);
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+app.delete('/applications/:id', async (req, res) => {
+  try {
+    const id = req.params.id; 
+    const query = { _id: new ObjectId(id) };
+    const result = await applications.deleteOne(query);
     res.send(result);
   } catch (err) {
     console.error(err);
