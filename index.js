@@ -61,18 +61,22 @@ app.get('/user/:id/premium', async(req,res)=>{
   }
 })
 
-app.patch('/user/:id/role',async(res,req)=>{
-
-  const id =req.params.id;
-  const query={_id: new ObjectId(id)};
-const updatedDoc={
-  $set : {
-    role: req.body.role,
+app.patch('/user/:id/role', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const role = req.body?.role;
+    if (!['student', 'tutor', 'admin'].includes(role)) {
+      return res.status(400).send({ error: 'Invalid role' });
+    }
+    const query = { _id: new ObjectId(id) };
+    const updatedDoc = { $set: { role } };
+    const result = await users.updateOne(query, updatedDoc);
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
   }
-}
-const result= await users.updateOne(query,updatedDoc);
-res.send(result);
-})
+});
 
 // tuition related api
 
@@ -280,19 +284,19 @@ app.post('/pricing/checkout-verify', async(req,res)=>{
       customer_email,
       metadata,
       payment_intent,
-    }= await stripe.checkout.sessions.retrieve(sessionId);
+      amount_total,
+      currency,
+      line_items,
+    }= await stripe.checkout.sessions.retrieve(sessionId,{expand:['line_items']});
 
     if (status === 'complete' && payment_status ==='paid'){
 
       const sessionQuery={sessionId};
       const existingPayment= await payments.findOne(sessionQuery);
       if(existingPayment){
-        // Revisiting the success page must still count as a successful payment
         return res.send({success:true, alreadyVerified:true, message: 'Payment already verified'});
       }
 
-      // Identify the user: metadata.userId first (set by the checkout
-      // session route), fallback to the email Stripe collected at checkout
       let user= null;
       if (metadata?.userId && ObjectId.isValid(metadata.userId)) {
         user= await users.findOne({_id: new ObjectId(metadata.userId)});
@@ -304,6 +308,15 @@ app.post('/pricing/checkout-verify', async(req,res)=>{
         return res.status(404).send({success:false, message: 'No user found for this payment'});
       }
 
+     
+      const priceId= line_items?.data?.[0]?.price?.id;
+      const PLAN_NAMES={
+        price_1UnZBcPj0JUMqM2p67nq37Qg:'MentorLagbe Pro — Tutor',
+        price_1UnZDWPj0JUMqM2pEUtOe7kN:'MentorLagbe Pro — Student',
+      };
+      const planName= PLAN_NAMES[priceId]
+        ?? (amount_total===1000?'MentorLagbe Pro — Student':'MentorLagbe Pro — Tutor');
+
       const payment={
         sessionId,
         status,
@@ -311,7 +324,15 @@ app.post('/pricing/checkout-verify', async(req,res)=>{
         customer_email,
         userid:user._id.toString(),
         payment_date:new Date(),
-        payment_intent
+        payment_intent,
+        transactionId:payment_intent,
+        userName:user.name ?? null,
+        role:user.role ?? null,
+        planName,
+        // Stripe amounts are minor units (cents): 1500 = $15.00
+        amount_total,
+        currency,
+        amount: typeof amount_total === 'number' ? amount_total / 100 : null,
       }
       const result=await payments.insertOne(payment);
 
@@ -336,6 +357,24 @@ app.post('/pricing/checkout-verify', async(req,res)=>{
     res.status(500).json({ error: 'Internal Server Error' });
   }
 })
+
+
+app.get('/payments', async (req, res) => {
+
+  const query = {};
+if (req.query.userEmail) {
+    query.customer_email = req.query.userEmail;
+  }
+
+ try {
+    const cursor = payments.find(query);
+    const result = await cursor.toArray();
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
 
 app.listen(port, () => {
   console.log(`Server is running on http://localhost:${port}`);
