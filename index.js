@@ -61,11 +61,27 @@ app.get('/user/:id/premium', async(req,res)=>{
   }
 })
 
+app.patch('/user/:id/role',async(res,req)=>{
+
+  const id =req.params.id;
+  const query={_id: new ObjectId(id)};
+const updatedDoc={
+  $set : {
+    role: req.body.role,
+  }
+}
+const result= await users.updateOne(query,updatedDoc);
+res.send(result);
+})
+
 // tuition related api
 
 app.get('/tuitions', async (req, res) => {
 
   const query = {};
+  if (req.query.tutorEmail) {
+      query.tutorEmail = req.query.tutorEmail;
+    }
 
   if (req.query.subject) {
     query.subject = req.query.subject;
@@ -201,6 +217,20 @@ app.get('/applications/count', async (req, res) => {
 app.post('/applications', async (req, res) => {
   try {
     const applicationData = req.body;
+
+    // One application per student per tuition
+    if (applicationData.tuitionId && applicationData.studentEmail) {
+      const existing = await applications.findOne({
+        tuitionId: applicationData.tuitionId,
+        studentEmail: applicationData.studentEmail,
+      });
+      if (existing) {
+        return res.status(409).send({
+          error: 'You have already applied for this tuition.',
+        });
+      }
+    }
+
     const result = await applications.insertOne(applicationData);
     res.send(result);
   } catch (err) {
@@ -257,7 +287,8 @@ app.post('/pricing/checkout-verify', async(req,res)=>{
       const sessionQuery={sessionId};
       const existingPayment= await payments.findOne(sessionQuery);
       if(existingPayment){
-        return res.send({success:false,message: 'Payment already verified'});
+        // Revisiting the success page must still count as a successful payment
+        return res.send({success:true, alreadyVerified:true, message: 'Payment already verified'});
       }
 
       // Identify the user: metadata.userId first (set by the checkout
