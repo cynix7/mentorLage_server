@@ -27,22 +27,89 @@ export async function connectToMongoDB() {
 const connectedClient = await connectToMongoDB();
 const database = connectedClient.db('mentorlagbedb');
 const users=database.collection('user');
+const sessions=database.collection('session');
 const tuitions= database.collection('tuitions');
 const applications = database.collection('applications');
 const payments=database.collection('payments');
+
+
+const verifyToken = async(req, res, next) => {
+    const authHeader = req.headers.authorization;
+    if(!authHeader){
+        res.status(401).send({ message: 'Unauthorized' });
+        return;
+    }
+    const token = authHeader.split(' ')[1];
+    if(!token){
+        res.status(401).send({ message: 'Unauthorized' });
+        return;
+    }
+
+    const query = { token };
+    const session = await sessions.findOne(query);
+    if(!session){
+        res.status(401).send({ message: 'Unauthorized' });
+        return;
+    }
+
+    const userId = session.userId;
+
+    const userQuery = { _id: new ObjectId(userId) };
+    const user = await users.findOne(userQuery);
+    if (!user) {
+        res.status(401).send({ message: 'Unauthorized' });
+        return;
+    }
+    req.user=user;
+    next();
+
+  }
+
+  const verifyStudent = async (req, res, next) => {
+    if (req.user.role !== 'student') {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    next();
+}
+
+const verifyTutor = async (req, res, next) => {
+    if (req.user.role !== 'tutor') {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    next();
+}
+const verifyAdmin = async (req, res, next) => {
+    if (req.user.role !== 'admin') {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    next();
+}
+
+const verifyTutorOrAdmin = async (req, res, next) => {
+    if (req.user.role !== 'tutor' && req.user.role !== 'admin') {
+        res.status(403).send({ message: 'Forbidden' });
+        return;
+    }
+    next();
+}
+
+
 
 app.get('/', (req, res) => {
   res.send('Hello World!');
 });
 
 //user related api
-app.get('/user',async(req,res)=>{
+app.get('/user', verifyToken, verifyAdmin, async(req,res)=>{
   const cursor=users.find({});
   const result= await cursor.toArray();
   res.send(result);
 })
 
-app.get('/user/:id/premium', async(req,res)=>{
+app.get('/user/:id/premium', verifyToken, async(req,res)=>{
   try {
     const id=req.params.id;
     if (!ObjectId.isValid(id)) {
@@ -53,7 +120,7 @@ app.get('/user/:id/premium', async(req,res)=>{
     if (!result) {
       return res.status(404).json({ error: 'User not found' });
     }
-    // Always return a boolean — the field doesn't exist until first payment
+  
     res.send({ premium: result.premium === true });
   } catch (err) {
     console.error(err);
@@ -61,7 +128,7 @@ app.get('/user/:id/premium', async(req,res)=>{
   }
 })
 
-app.patch('/user/:id/role', async (req, res) => {
+app.patch('/user/:id/role', verifyToken, verifyAdmin, async (req, res) => {
   try {
     const id = req.params.id;
     const role = req.body?.role;
@@ -141,7 +208,7 @@ app.get('/tuitions/:id', async (req, res) => {
   }
 });
 
-app.post('/tuitions', async (req, res) => {
+app.post('/tuitions', verifyToken, verifyTutor, async (req, res) => {
   try {
     const tuitionData = req.body;
     const result = await tuitions.insertOne(tuitionData);
@@ -152,7 +219,7 @@ app.post('/tuitions', async (req, res) => {
   }
 }); 
 
-app.patch('/tuitions/:id', async (req, res) => {
+app.patch('/tuitions/:id', verifyToken, verifyTutorOrAdmin, async (req, res) => {
   try {
     const id = req.params.id;
     const updates = req.body;
@@ -165,7 +232,7 @@ app.patch('/tuitions/:id', async (req, res) => {
   }
 });
 
-app.delete('/tuitions/:id', async (req, res) => {
+app.delete('/tuitions/:id', verifyToken, verifyTutor, async (req, res) => {
   try {
     const id = req.params.id;
     const query = { _id: new ObjectId(id) };
@@ -179,7 +246,7 @@ app.delete('/tuitions/:id', async (req, res) => {
 
 // application related api
 
-app.get('/applications', async (req, res) => {
+app.get('/applications',verifyToken, async (req, res) => {
 
   const query = {};
 if (req.query.applicantEmail) {
@@ -200,7 +267,7 @@ if (req.query.applicantEmail) {
   }
 });
 
-app.get('/applications/count', async (req, res) => {
+app.get('/applications/count', verifyToken, async (req, res) => {
   try {
     const query = {};
     if (req.query.tutorEmail) {
@@ -218,7 +285,7 @@ app.get('/applications/count', async (req, res) => {
   }
 });
 
-app.post('/applications', async (req, res) => {
+app.post('/applications', verifyToken, verifyStudent, async (req, res) => {
   try {
     const applicationData = req.body;
 
@@ -243,7 +310,7 @@ app.post('/applications', async (req, res) => {
   }
 });
 
-app.delete('/applications/:id', async (req, res) => {
+app.delete('/applications/:id', verifyToken, verifyStudent, async (req, res) => {
   try {
     const id = req.params.id; 
     const query = { _id: new ObjectId(id) };
@@ -255,7 +322,7 @@ app.delete('/applications/:id', async (req, res) => {
   }
 });
 
-app.patch('/applications/:id', async (req, res) => {
+app.patch('/applications/:id', verifyToken, verifyTutor, async (req, res) => {
   try {
     const id = req.params.id; 
     const updates = req.body;
@@ -270,7 +337,7 @@ app.patch('/applications/:id', async (req, res) => {
 
 //payments related api
 
-app.post('/pricing/checkout-verify', async(req,res)=>{
+app.post('/pricing/checkout-verify', verifyToken, async(req,res)=>{
   try {
     const {sessionId}=req.body;
 
@@ -359,7 +426,7 @@ app.post('/pricing/checkout-verify', async(req,res)=>{
 })
 
 
-app.get('/payments', async (req, res) => {
+app.get('/payments', verifyToken, verifyAdmin, async (req, res) => {
 
   const query = {};
 if (req.query.userEmail) {
